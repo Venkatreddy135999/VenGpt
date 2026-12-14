@@ -16,6 +16,8 @@ interface MessageListProps {
   isStreaming: boolean;
   streamingContent?: string;
   onRegenerateLast?: () => void;
+  onEditMessage?: (messageId: string, newContent: string) => void;
+  onFollowUp?: (prompt: string) => void;
 }
 
 export function MessageList({
@@ -23,6 +25,8 @@ export function MessageList({
   isStreaming,
   streamingContent = "",
   onRegenerateLast,
+  onEditMessage,
+  onFollowUp,
 }: MessageListProps) {
   const bottomRef = React.useRef<HTMLDivElement>(null);
   const containerRef = React.useRef<HTMLDivElement>(null);
@@ -66,6 +70,8 @@ export function MessageList({
               content={msg.content}
               isLast={isLastAssistant}
               onRegenerate={isLastAssistant ? onRegenerateLast : undefined}
+              onEdit={msg.role === "user" && !isStreaming ? onEditMessage : undefined}
+              onFollowUp={isLastAssistant && !isStreaming ? onFollowUp : undefined}
             />
           );
         })}

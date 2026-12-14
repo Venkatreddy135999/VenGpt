@@ -93,3 +93,19 @@ export function clearMemoryConversations(userId: string): void {
     }
   }
 }
+
+export function syncMemoryMessages(
+  conversationId: string,
+  messages: Array<{ role: "user" | "assistant" | "system"; content: string }>
+): void {
+  const conv = memoryStore.get(conversationId);
+  if (!conv) return;
+  conv.messages = messages.map((m, idx) => ({
+    id: `msg-${Date.now()}-${idx}`,
+    conversationId,
+    role: m.role,
+    content: m.content,
+    createdAt: new Date(),
+  }));
+  conv.updatedAt = new Date();
+}

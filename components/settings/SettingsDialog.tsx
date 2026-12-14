@@ -24,6 +24,7 @@ import {
   AlertTriangle,
   LogOut,
   Sparkles,
+  SlidersHorizontal,
 } from "lucide-react";
 import { SignOutButton, useUser } from "@/components/auth/AuthControls";
 
@@ -47,16 +48,37 @@ export function SettingsDialog({
   onClearAllConversations,
 }: SettingsDialogProps) {
   const { theme, setTheme } = useTheme();
-  const [activeTab, setActiveTab] = React.useState<"appearance" | "ai" | "data" | "account">("appearance");
+  const [activeTab, setActiveTab] = React.useState<"appearance" | "ai" | "personalization" | "data" | "account">("appearance");
   const [confirmDeleteOpen, setConfirmDeleteOpen] = React.useState(false);
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [customApiKey, setCustomApiKey] = React.useState("");
+  const [aboutUser, setAboutUser] = React.useState("");
+  const [responseStyle, setResponseStyle] = React.useState("");
 
   React.useEffect(() => {
     if (typeof window !== "undefined") {
       setCustomApiKey(localStorage.getItem("vengpt_custom_api_key") || "");
+      try {
+        const rawCI = localStorage.getItem("vengpt_custom_instructions");
+        if (rawCI) {
+          const parsed = JSON.parse(rawCI);
+          setAboutUser(parsed.aboutUser || "");
+          setResponseStyle(parsed.responseStyle || "");
+        }
+      } catch {}
     }
   }, [open]);
+
+  const saveCustomInstructions = (nextAbout: string, nextStyle: string) => {
+    setAboutUser(nextAbout);
+    setResponseStyle(nextStyle);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(
+        "vengpt_custom_instructions",
+        JSON.stringify({ aboutUser: nextAbout, responseStyle: nextStyle })
+      );
+    }
+  };
 
   const handleApiKeyChange = (val: string) => {
     setCustomApiKey(val);
@@ -128,6 +150,18 @@ export function SettingsDialog({
               >
                 <Cpu className="h-4 w-4" />
                 <span>AI Model</span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab("personalization")}
+                className={`w-full flex items-center gap-2 px-3 py-2 text-sm rounded-lg transition-colors text-left cursor-pointer ${
+                  activeTab === "personalization"
+                    ? "bg-foreground text-background font-medium"
+                    : "hover:bg-muted text-foreground"
+                }`}
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+                <span>Personalization</span>
               </button>
 
               <button
@@ -272,6 +306,44 @@ export function SettingsDialog({
                       value={customApiKey}
                       onChange={(e) => handleApiKeyChange(e.target.value)}
                       className="w-full text-xs font-mono rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Personalization Tab (ChatGPT Custom Instructions) */}
+              {activeTab === "personalization" && (
+                <div className="space-y-4">
+                  <div>
+                    <h3 className="text-sm font-medium mb-1">Custom Instructions</h3>
+                    <p className="text-xs text-muted-foreground mb-3">
+                      Customize how VenGPT understands you and formats every response.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-medium block mb-1.5">
+                      What would you like VenGPT to know about you?
+                    </label>
+                    <textarea
+                      rows={3}
+                      placeholder="e.g., I'm a full-stack TypeScript & Next.js developer building SaaS products..."
+                      value={aboutUser}
+                      onChange={(e) => saveCustomInstructions(e.target.value, responseStyle)}
+                      className="w-full text-xs rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:outline-none focus:ring-1 focus:ring-ring resize-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-medium block mb-1.5">
+                      How would you like VenGPT to respond?
+                    </label>
+                    <textarea
+                      rows={3}
+                      placeholder="e.g., Be concise, prefer TypeScript code examples, skip unnecessary disclaimers..."
+                      value={responseStyle}
+                      onChange={(e) => saveCustomInstructions(aboutUser, e.target.value)}
+                      className="w-full text-xs rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:outline-none focus:ring-1 focus:ring-ring resize-none"
                     />
                   </div>
                 </div>

@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { MessageList, MessageItem } from "@/components/chat/MessageList";
-import { MessageInput } from "@/components/chat/MessageInput";
+import { MessageInput, ChatAttachment } from "@/components/chat/MessageInput";
 import { EmptyChat } from "@/components/chat/EmptyChat";
 import { PromptLibraryModal } from "@/components/chat/PromptLibraryModal";
 import { AlertCircle, X } from "lucide-react";
@@ -75,20 +75,39 @@ export function ChatContainer({
     setIsStreaming(false);
   };
 
-  const sendMessage = async (overridePrompt?: string, options?: { webSearch?: boolean }) => {
-    const textToSend = (overridePrompt ?? input).trim();
-    if (!textToSend || isStreaming) return;
+  const sendMessage = async (
+    overridePrompt?: string,
+    options?: {
+      webSearch?: boolean;
+      attachments?: ChatAttachment[];
+      overrideHistory?: MessageItem[];
+      replaceHistory?: boolean;
+    }
+  ) => {
+    const rawText = (overridePrompt ?? input).trim();
+    const attachedFiles = options?.attachments || [];
+    if ((!rawText && attachedFiles.length === 0) || isStreaming) return;
+
+    const displayPrompt =
+      attachedFiles.length > 0
+        ? `${attachedFiles.map((a) => `📎 ${a.name}`).join("  ")}\n${rawText || "Analyze the attached file(s)."}`
+        : rawText;
+
+    const apiPromptText = rawText || `Please analyze the attached file(s): ${attachedFiles.map((a) => a.name).join(", ")}`;
 
     setError(null);
-    setInput("");
+    if (!overridePrompt) {
+      setInput("");
+    }
 
     const userMessage: MessageItem = {
       id: `user-${Date.now()}`,
       role: "user",
-      content: textToSend,
+      content: displayPrompt,
     };
 
-    const newMessages = [...messages, userMessage];
+    const baseHistory = options?.overrideHistory ?? messages;
+    const newMessages = [...baseHistory, userMessage];
     setMessages(newMessages);
     setIsStreaming(true);
     setStreamingContent("");
@@ -97,10 +116,20 @@ export function ChatContainer({
     abortControllerRef.current = controller;
 
     try {
-      const customKey =
-        typeof window !== "undefined"
-          ? localStorage.getItem("vengpt_custom_api_key") || undefined
-          : undefined;
+      let customKey: string | undefined;
+      let customInstructions: { aboutUser?: string; responseStyle?: string } | undefined;
+      if (typeof window !== "undefined") {
+        customKey = localStorage.getItem("vengpt_custom_api_key") || undefined;
+        try {
+          const rawCI = localStorage.getItem("vengpt_custom_instructions");
+          if (rawCI) customInstructions = JSON.parse(rawCI);
+        } catch {}
+      }
+
+      const apiMessages = newMessages.map((m, idx) => ({
+        role: m.role,
+        content: idx === newMessages.length - 1 ? apiPromptText : m.content,
+      }));
 
       const response = await fetch("/api/chat", {
         method: "POST",
@@ -111,13 +140,18 @@ export function ChatContainer({
         signal: controller.signal,
         body: JSON.stringify({
           conversationId: activeConversationIdRef.current,
-          messages: newMessages.map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
+          messages: apiMessages,
           model: selectedModel,
           temperature,
           webSearch: options?.webSearch,
+          attachments: attachedFiles.map((a) => ({
+            name: a.name,
+            type: a.type,
+            content: a.content,
+            isImage: a.isImage,
+          })),
+          customInstructions,
+          replaceHistory: options?.replaceHistory,
           apiKey: customKey,
         }),
       });
@@ -205,8 +239,23 @@ export function ChatContainer({
     const lastUserMessage = trimmed[trimmed.length - 1];
     if (lastUserMessage?.role !== "user") return;
 
-    setMessages(trimmed.slice(0, trimmed.length - 1));
-    await sendMessage(lastUserMessage.content);
+    const prior = trimmed.slice(0, trimmed.length - 1);
+    await sendMessage(lastUserMessage.content, {
+      overrideHistory: prior,
+      replaceHistory: true,
+    });
+  };
+
+  const handleEditMessage = async (messageId: string, newContent: string) => {
+    if (isStreaming) return;
+    const targetIdx = messages.findIndex((m) => m.id === messageId);
+    if (targetIdx === -1) return;
+
+    const prior = messages.slice(0, targetIdx);
+    await sendMessage(newContent, {
+      overrideHistory: prior,
+      replaceHistory: true,
+    });
   };
 
   const handleExport = (format: "markdown" | "json") => {
@@ -299,6 +348,8 @@ export function ChatContainer({
             isStreaming={isStreaming}
             streamingContent={streamingContent}
             onRegenerateLast={handleRegenerateLast}
+            onEditMessage={handleEditMessage}
+            onFollowUp={(followUpPrompt) => sendMessage(followUpPrompt)}
           />
         )}
       </main>

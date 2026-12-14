@@ -20,7 +20,7 @@ export class RAGKnowledgeTool implements AITool {
     }
 
     const matches = queryRAGCorpus(prompt, 1);
-    if (matches.length > 0 && matches[0].score >= 6) {
+    if (matches.length > 0 && matches[0].score >= 12) {
       return true;
     }
 

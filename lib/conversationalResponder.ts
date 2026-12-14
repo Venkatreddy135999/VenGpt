@@ -17,11 +17,68 @@ export function generateContextualResponse(
   const lower = prompt.toLowerCase();
 
   // ==========================================
+  // 0. ATTACHED FILE ANALYSIS (Client Uploads)
+  // ==========================================
+  const fileMatch = prompt.match(/--- ATTACHED FILE: ([^\n]+) ---\n([\s\S]*?)--- END ATTACHED FILE ---/);
+  if (fileMatch) {
+    const fileName = fileMatch[1].trim();
+    const fileBody = fileMatch[2].trim();
+    const ext = fileName.split(".").pop()?.toLowerCase() || "";
+    const lines = fileBody.split(/\r?\n/);
+    const wordCount = fileBody.split(/\s+/).filter(Boolean).length;
+
+    let specificAnalysis = "";
+    if (ext === "csv" && lines.length >= 1) {
+      const headers = lines[0].split(",").map((h) => h.trim());
+      specificAnalysis =
+        `#### 📊 CSV Structure Detected\n` +
+        `* **Columns (${headers.length}):** ${headers.map((h) => `\`${h}\``).join(", ")}\n` +
+        `* **Data Rows:** ${Math.max(0, lines.length - 1)}\n` +
+        (lines[1] ? `* **Sample First Row:** \`${lines[1].slice(0, 140)}\`\n` : "");
+    } else if (ext === "json") {
+      try {
+        const parsed = JSON.parse(fileBody);
+        const isArr = Array.isArray(parsed);
+        const keys = isArr && parsed[0] && typeof parsed[0] === "object"
+          ? Object.keys(parsed[0])
+          : !isArr && typeof parsed === "object" && parsed
+          ? Object.keys(parsed)
+          : [];
+        specificAnalysis =
+          `#### 🧩 JSON Schema Overview\n` +
+          `* **Root Type:** ${isArr ? `Array (${parsed.length} items)` : "Object"}\n` +
+          (keys.length > 0 ? `* **Top-Level Keys:** ${keys.slice(0, 12).map((k) => `\`${k}\``).join(", ")}\n` : "");
+      } catch {
+        specificAnalysis = `#### ⚠️ JSON Parse Note\n* The uploaded JSON contains syntax issues or was truncated.\n`;
+      }
+    } else {
+      const symbolMatches = fileBody.match(/(?:function|class|const|def|export|interface)\s+([A-Za-z0-9_]+)/g) || [];
+      if (symbolMatches.length > 0) {
+        specificAnalysis =
+          `#### 💻 Detected Code Symbols\n` +
+          `* ${symbolMatches.slice(0, 10).map((s) => `\`${s}\``).join(", ")}\n`;
+      }
+    }
+
+    return (
+      `### 📄 File Analysis: \`${fileName}\`\n\n` +
+      `* **Lines:** ${lines.length} | **Words:** ${wordCount} | **Size:** ${fileBody.length.toLocaleString()} characters\n\n` +
+      specificAnalysis +
+      `\n#### 🔍 Content Preview\n` +
+      `\`\`\`${ext === "csv" || ext === "txt" ? "text" : ext}\n` +
+      `${lines.slice(0, 12).join("\n")}` +
+      `${lines.length > 12 ? "\n// ... (truncated preview)" : ""}\n` +
+      `\`\`\`\n\n` +
+      `Ask me any specific question about \`${fileName}\` (e.g., *"refactor this"*, *"extract key insights"*, or *"find potential bugs"*).`
+    );
+  }
+
+  // ==========================================
   // 1. RAG GROUNDED KNOWLEDGE BASE INTERCEPTION
   // ==========================================
   try {
     const ragHits = queryRAGCorpus(prompt, 1);
-    if (ragHits.length > 0 && ragHits[0].score >= 8) {
+    if (ragHits.length > 0 && ragHits[0].score >= 12) {
       return synthesizeRAGAnswer(ragHits[0]);
     }
   } catch {}

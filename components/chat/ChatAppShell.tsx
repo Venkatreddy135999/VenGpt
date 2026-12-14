@@ -94,9 +94,25 @@ export function ChatAppShell({
     fetchConversations();
   }, [fetchConversations]);
 
-  const handleNewChat = () => {
+  const handleNewChat = React.useCallback(() => {
     router.push("/chat");
-  };
+  }, [router]);
+
+  // Global ChatGPT-style keyboard shortcuts:
+  // Ctrl/Cmd + Shift + O -> New Chat | Ctrl/Cmd + B -> Toggle Sidebar
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        handleNewChat();
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        handleToggleDesktopSidebar();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleNewChat]);
 
   const handleRename = async (id: string, newTitle: string) => {
     try {

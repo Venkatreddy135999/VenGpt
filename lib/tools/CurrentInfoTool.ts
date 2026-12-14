@@ -1,4 +1,6 @@
 import { AITool, ToolResult, UserRequest } from "./types";
+import { queryRAGCorpus, synthesizeRAGAnswer } from "@/lib/rag/ragEngine";
+import { generateContextualResponse } from "@/lib/conversationalResponder";
 
 export class CurrentInfoTool implements AITool {
   getName(): string {
@@ -82,37 +84,107 @@ export class CurrentInfoTool implements AITool {
       };
     }
 
-    // 3. Fallback Web / Wikipedia Query for general current information
+    // 3. Multi-Source Live Web Search (Wikipedia Extracts + DuckDuckGo Instant Answer)
     try {
       const cleanSearch = prompt
-        .replace(/^(what\s+is\s+the\s+latest|who\s+has|tell\s+me\s+about|search\s+for|what\s+is)\s+/i, "")
+        .replace(/^(what\s+is\s+the\s+latest|who\s+is|who\s+was|who\s+has|tell\s+me\s+about|search\s+for|search\s+the\s+web\s+for|what\s+is|what\s+are)\s+/i, "")
+        .replace(/[?!.]+$/, "")
         .trim();
 
-      const res = await fetch(
-        `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanSearch)}&utf8=&format=json`,
-        { signal: AbortSignal.timeout(4000) }
-      );
+      const searchTerm = cleanSearch || prompt;
+      const sections: string[] = [];
+      const sources: Array<{ title: string; url: string }> = [];
 
-      if (res.ok) {
-        const data = await res.json();
-        const firstHit = data?.query?.search?.[0];
-        if (firstHit && firstHit.snippet) {
-          const cleanSnippet = firstHit.snippet.replace(/<[^>]+>/g, "");
-          return {
-            type: "text",
-            content:
-              `### 🌐 Verified Information: ${firstHit.title}\n\n` +
-              `${cleanSnippet}...\n\n` +
-              `*(Information verified against global encyclopedia records)*`,
-            metadata: { title: firstHit.title },
-          };
+      const [wikiRes, ddgRes] = await Promise.allSettled([
+        fetch(
+          `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchTerm)}&srlimit=3&utf8=&format=json`,
+          { signal: AbortSignal.timeout(4500) }
+        ),
+        fetch(
+          `https://api.duckduckgo.com/?q=${encodeURIComponent(searchTerm)}&format=json&no_html=1&skip_disambig=1`,
+          { signal: AbortSignal.timeout(4500) }
+        ),
+      ]);
+
+      if (ddgRes.status === "fulfilled" && ddgRes.value.ok) {
+        const ddgData = await ddgRes.value.json();
+        if (ddgData?.AbstractText) {
+          sections.push(`**${ddgData.Heading || searchTerm}**\n${ddgData.AbstractText}`);
+          if (ddgData.AbstractURL) {
+            sources.push({ title: ddgData.AbstractSource || "Reference", url: ddgData.AbstractURL });
+          }
         }
+      }
+
+      if (wikiRes.status === "fulfilled" && wikiRes.value.ok) {
+        const wikiData = await wikiRes.value.json();
+        const hits = wikiData?.query?.search || [];
+        if (hits.length > 0) {
+          // Try fetching the rich summary extract for the top hit
+          const topTitle = hits[0].title;
+          try {
+            const summaryRes = await fetch(
+              `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topTitle.replace(/\s+/g, "_"))}`,
+              { signal: AbortSignal.timeout(3500) }
+            );
+            if (summaryRes.ok) {
+              const summaryData = await summaryRes.json();
+              if (summaryData?.extract && !sections.some((s) => s.includes(summaryData.extract.slice(0, 40)))) {
+                sections.push(`**${summaryData.title}**\n${summaryData.extract}`);
+              }
+              if (summaryData?.content_urls?.desktop?.page) {
+                sources.push({
+                  title: `Wikipedia: ${summaryData.title}`,
+                  url: summaryData.content_urls.desktop.page,
+                });
+              }
+            }
+          } catch {}
+
+          // Include additional related snippets
+          const additional = hits
+            .slice(1, 3)
+            .map((h: any) => `* **${h.title}**: ${String(h.snippet || "").replace(/<[^>]+>/g, "")}...`);
+          if (additional.length > 0) {
+            sections.push(`#### Related Findings\n${additional.join("\n")}`);
+          }
+        }
+      }
+
+      if (sections.length > 0) {
+        const sourcesMarkdown =
+          sources.length > 0
+            ? `\n\n---\n**Verified Sources:**\n` +
+              sources.map((s) => `* [${s.title}](${s.url})`).join("\n")
+            : "";
+
+        return {
+          type: "text",
+          content:
+            `### 🌐 Live Web Search Results\n\n` +
+            sections.join("\n\n") +
+            sourcesMarkdown,
+          metadata: { title: searchTerm, sources },
+        };
+      }
+    } catch {}
+
+    // Fallback to verified RAG corpus or generative knowledge if external web search is unreachable
+    try {
+      const ragHits = queryRAGCorpus(request.prompt, 1);
+      if (ragHits.length > 0 && ragHits[0].score >= 8) {
+        return {
+          type: "text",
+          content: synthesizeRAGAnswer(ragHits[0]),
+          metadata: { fallback: "rag", title: ragHits[0].chunk.topic },
+        };
       }
     } catch {}
 
     return {
       type: "text",
-      content: "I couldn't retrieve current information right now. I can still give you the general background if you'd like.",
+      content: generateContextualResponse(request.prompt, request.model, request.conversationHistory),
+      metadata: { fallback: "contextual" },
     };
   }
 }

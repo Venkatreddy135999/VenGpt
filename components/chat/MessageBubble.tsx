@@ -15,6 +15,9 @@ import {
   Volume2,
   VolumeX,
   Sparkles,
+  Pencil,
+  CornerDownRight,
+  Paperclip,
 } from "lucide-react";
 import { CodeBlock } from "@/components/chat/CodeBlock";
 import { cn } from "@/lib/utils";
@@ -26,6 +29,31 @@ export interface MessageProps {
   isStreaming?: boolean;
   isLast?: boolean;
   onRegenerate?: () => void;
+  onEdit?: (messageId: string, newContent: string) => void;
+  onFollowUp?: (prompt: string) => void;
+}
+
+function getSmartFollowUps(content: string): string[] {
+  const lower = content.toLowerCase();
+  if (content.includes("```")) {
+    return [
+      "Explain this code line by line",
+      "Write unit tests for this",
+      "Optimize for production & edge cases",
+    ];
+  }
+  if (lower.includes("world cup") || lower.includes("cricket") || lower.includes("runs")) {
+    return [
+      "Compare top performers in a table",
+      "Show career stats & records",
+      "Summarize key tournament milestones",
+    ];
+  }
+  return [
+    "Give me a practical example",
+    "Summarize in 3 key takeaways",
+    "Go deeper with advanced details",
+  ];
 }
 
 interface ImagePayload {
@@ -43,12 +71,32 @@ export function MessageBubble({
   isStreaming = false,
   isLast = false,
   onRegenerate,
+  onEdit,
+  onFollowUp,
 }: MessageProps) {
   const [copied, setCopied] = React.useState(false);
   const [imgLoaded, setImgLoaded] = React.useState(false);
   const [feedback, setFeedback] = React.useState<"up" | "down" | null>(null);
   const [isSpeaking, setIsSpeaking] = React.useState(false);
+  const [isEditing, setIsEditing] = React.useState(false);
+  const [editValue, setEditValue] = React.useState(content);
   const isUser = role === "user";
+
+  React.useEffect(() => {
+    setEditValue(content);
+  }, [content]);
+
+  const handleSaveEdit = () => {
+    const trimmed = editValue.trim();
+    if (!trimmed || !onEdit) {
+      setIsEditing(false);
+      return;
+    }
+    setIsEditing(false);
+    if (trimmed !== content.trim()) {
+      onEdit(id, trimmed);
+    }
+  };
 
   // Check if content represents an image message (Requirement 11)
   const imagePayload: ImagePayload | null = React.useMemo(() => {
@@ -133,10 +181,72 @@ export function MessageBubble({
         )}
       >
         {isUser ? (
-          /* User Message - ChatGPT Rounded Pill Style */
-          <div className="rounded-3xl px-5 py-2.5 bg-muted/80 dark:bg-[#303030] text-foreground text-sm font-normal shadow-2xs whitespace-pre-wrap break-words leading-relaxed">
-            {content}
-          </div>
+          /* User Message - ChatGPT Rounded Pill Style + Inline Edit */
+          isEditing ? (
+            <div className="w-full min-w-[260px] sm:min-w-[380px] rounded-2xl border border-border bg-muted/60 dark:bg-[#303030] p-3 shadow-sm">
+              <textarea
+                value={editValue}
+                onChange={(e) => setEditValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey || !e.shiftKey)) {
+                    e.preventDefault();
+                    handleSaveEdit();
+                  } else if (e.key === "Escape") {
+                    setIsEditing(false);
+                    setEditValue(content);
+                  }
+                }}
+                rows={3}
+                autoFocus
+                className="w-full resize-y bg-transparent text-sm text-foreground focus:outline-none leading-relaxed"
+              />
+              <div className="flex items-center justify-end gap-2 mt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditing(false);
+                    setEditValue(content);
+                  }}
+                  className="px-3 py-1 rounded-full text-xs font-medium border border-border hover:bg-muted transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveEdit}
+                  className="px-3 py-1 rounded-full text-xs font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  Send
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col items-end">
+              <div className="rounded-3xl px-5 py-2.5 bg-muted/80 dark:bg-[#303030] text-foreground text-sm font-normal shadow-2xs whitespace-pre-wrap break-words leading-relaxed">
+                {content}
+              </div>
+              <div className="flex items-center gap-1 mt-1 opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground">
+                <button
+                  type="button"
+                  onClick={onCopy}
+                  title="Copy message"
+                  className="p-1 rounded-md hover:bg-muted/70 hover:text-foreground transition-colors cursor-pointer"
+                >
+                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                </button>
+                {onEdit && (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditing(true)}
+                    title="Edit message"
+                    className="p-1 rounded-md hover:bg-muted/70 hover:text-foreground transition-colors cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )
         ) : isImageStreaming ? (
           <div className="flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-muted/40 border border-border/50 text-sm text-muted-foreground animate-pulse">
             <ImageIcon className="h-5 w-5 text-indigo-500 animate-pulse" />
@@ -330,6 +440,23 @@ export function MessageBubble({
                     <RotateCcw className="h-3.5 w-3.5" />
                   </button>
                 )}
+              </div>
+            )}
+
+            {/* ChatGPT-style Smart Follow-Up Suggestion Chips */}
+            {isLast && !isStreaming && onFollowUp && content.length > 20 && (
+              <div className="flex flex-wrap gap-1.5 mt-3 pt-1">
+                {getSmartFollowUps(content).map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => onFollowUp(suggestion)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border/80 bg-muted/30 hover:bg-muted text-xs text-muted-foreground hover:text-foreground transition-all cursor-pointer active:scale-98"
+                  >
+                    <CornerDownRight className="h-3 w-3 text-primary/80" />
+                    <span>{suggestion}</span>
+                  </button>
+                ))}
               </div>
             )}
           </div>

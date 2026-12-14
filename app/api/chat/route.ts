@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { streamText } from "ai";
-import { openai } from "@ai-sdk/openai";
+import { createOpenAI } from "@ai-sdk/openai";
 import { db } from "@/lib/db";
 import { getAuthUserId } from "@/lib/auth";
 import { DEFAULT_SYSTEM_PROMPT, cleanTitleFromMessage } from "@/lib/ai";
 import { generateContextualResponse } from "@/lib/conversationalResponder";
-import { saveMemoryConversation, addMemoryMessage } from "@/lib/memoryStore";
+import {
+  saveMemoryConversation,
+  addMemoryMessage,
+  syncMemoryMessages,
+} from "@/lib/memoryStore";
 import { findRelevantKnowledge, formatKnowledgeContext } from "@/lib/dataset";
 import { buildRAGContext } from "@/lib/rag/ragEngine";
 import { routeUserRequest } from "@/lib/requestRouter";
@@ -122,7 +126,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid JSON request body." }, { status: 400 });
     }
 
-    const { conversationId, messages, model, temperature, webSearch } = body;
+    const {
+      conversationId,
+      messages,
+      model,
+      temperature,
+      webSearch,
+      customInstructions,
+      attachments,
+      replaceHistory,
+    } = body;
 
     if (!Array.isArray(messages) || messages.length === 0) {
       return NextResponse.json(
@@ -139,7 +152,28 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const userPrompt = lastMessage.content.trim();
+    const rawUserPrompt = lastMessage.content.trim();
+
+    // Format any attached files into structured context blocks
+    let attachmentBlock = "";
+    const imageAttachments: Array<{ name: string; content: string }> = [];
+    if (Array.isArray(attachments) && attachments.length > 0) {
+      const textParts: string[] = [];
+      for (const att of attachments) {
+        if (!att || !att.name || !att.content) continue;
+        if (att.isImage) {
+          imageAttachments.push({ name: att.name, content: att.content });
+        } else {
+          const truncated = String(att.content).slice(0, 24000);
+          textParts.push(`--- ATTACHED FILE: ${att.name} ---\n${truncated}\n--- END ATTACHED FILE ---`);
+        }
+      }
+      if (textParts.length > 0) {
+        attachmentBlock = `\n\n${textParts.join("\n\n")}`;
+      }
+    }
+
+    const userPrompt = `${rawUserPrompt}${attachmentBlock}`;
 
     // 3. Resolve or create conversation
     let resolvedConversationId = conversationId;
@@ -158,7 +192,7 @@ export async function POST(req: NextRequest) {
       }
 
       if (!resolvedConversationId) {
-        conversationTitle = cleanTitleFromMessage(userPrompt);
+        conversationTitle = cleanTitleFromMessage(rawUserPrompt);
         const created = await db.conversation.create({
           data: {
             clerkUserId: userId,
@@ -173,28 +207,38 @@ export async function POST(req: NextRequest) {
         data: {
           conversationId: resolvedConversationId,
           role: "user",
-          content: userPrompt,
+          content: rawUserPrompt,
         },
       });
     } catch (dbErr) {
       // Fallback in-memory ID if PostgreSQL is not currently connected
       if (!resolvedConversationId) {
         resolvedConversationId = `conv-${Date.now()}`;
-        conversationTitle = cleanTitleFromMessage(userPrompt);
+        conversationTitle = cleanTitleFromMessage(rawUserPrompt);
       }
     }
-
-    // Always keep memoryStore synced
-    saveMemoryConversation(resolvedConversationId, userId, conversationTitle);
-    addMemoryMessage(resolvedConversationId, "user", userPrompt);
 
     // 4. Format messages for LLM
     const formattedMessages = messages
       .filter((m: { role?: string; content?: string }) => m.role && m.content)
-      .map((m: { role: string; content: string }) => ({
+      .map((m: { role: string; content: string }, idx: number, arr: any[]) => ({
         role: (m.role === "assistant" || m.role === "user" ? m.role : "user") as "user" | "assistant",
-        content: m.content,
+        content: idx === arr.length - 1 && m.role === "user" ? userPrompt : m.content,
       }));
+
+    // Always keep memoryStore synced
+    saveMemoryConversation(resolvedConversationId, userId, conversationTitle);
+    if (replaceHistory) {
+      syncMemoryMessages(
+        resolvedConversationId,
+        formattedMessages.map((m) => ({
+          role: m.role,
+          content: m.role === "user" && m.content === userPrompt ? rawUserPrompt : m.content,
+        }))
+      );
+    } else {
+      addMemoryMessage(resolvedConversationId, "user", rawUserPrompt);
+    }
 
     const modelName = model || process.env.OPENAI_MODEL || "gpt-4o-mini";
     const apiKey = req.headers.get("x-api-key") || body?.apiKey || process.env.OPENAI_API_KEY;
@@ -205,22 +249,41 @@ export async function POST(req: NextRequest) {
       !apiKey.includes("your_openai_api_key");
 
     // Retrieve relevant knowledge from dataset (RAG Grounding)
-    const ragContext = buildRAGContext(userPrompt);
-    const relevantKnowledge = findRelevantKnowledge(userPrompt);
+    const ragContext = buildRAGContext(rawUserPrompt);
+    const relevantKnowledge = findRelevantKnowledge(rawUserPrompt);
     const knowledgeContext = formatKnowledgeContext(relevantKnowledge);
-    const effectiveSystemPrompt = `${DEFAULT_SYSTEM_PROMPT}${knowledgeContext}${ragContext}`;
 
-    // 5. If official OPENAI_API_KEY is configured in .env or passed via headers, stream directly from OpenAI via Vercel AI SDK
-    if (hasLiveKey) {
+    // Custom Instructions from Settings -> Personalization
+    let personalizationContext = "";
+    if (customInstructions && typeof customInstructions === "object") {
+      const about = typeof customInstructions.aboutUser === "string" ? customInstructions.aboutUser.trim() : "";
+      const style = typeof customInstructions.responseStyle === "string" ? customInstructions.responseStyle.trim() : "";
+      if (about || style) {
+        personalizationContext =
+          `\n\n--- USER CUSTOM INSTRUCTIONS ---\n` +
+          (about ? `About the user: ${about}\n` : "") +
+          (style ? `Preferred response style: ${style}\n` : "") +
+          `--- END CUSTOM INSTRUCTIONS ---`;
+      }
+    }
+
+    const effectiveSystemPrompt = `${DEFAULT_SYSTEM_PROMPT}${personalizationContext}${knowledgeContext}${ragContext}`;
+
+    // 5. If official OPENAI_API_KEY is configured in .env or passed via headers, stream directly via Vercel AI SDK
+    if (hasLiveKey && typeof apiKey === "string") {
       const parsedTemp = typeof temperature === "number" ? Math.min(Math.max(temperature, 0), 2) : 0.7;
+      const customProvider = createOpenAI({ apiKey });
+      const openAiSupportedModels = new Set(["gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "o1", "o1-mini", "o3-mini"]);
+      const resolvedModel = openAiSupportedModels.has(modelName) ? modelName : "gpt-4o-mini";
 
       const result = streamText({
-        model: openai(modelName),
+        model: customProvider(resolvedModel),
         system: effectiveSystemPrompt,
         messages: formattedMessages,
         temperature: parsedTemp,
         async onFinish({ text }) {
           if (text && text.trim().length > 0) {
+            addMemoryMessage(resolvedConversationId, "assistant", text);
             try {
               await db.message.create({
                 data: {
@@ -254,9 +317,16 @@ export async function POST(req: NextRequest) {
     });
     let answerText = routed.outputPayload;
 
-    // If no specialized computational tool was executed (i.e. questions, code, explanations, writing),
-    // query the live AI gateway with fallback to our high-intelligence generative synthesizer
-    if (!routed.toolUsed) {
+    // If user attached an image without a live vision key, handle cleanly with helpful context
+    if (imageAttachments.length > 0 && !routed.toolUsed) {
+      const names = imageAttachments.map((img) => `\`${img.name}\``).join(", ");
+      answerText =
+        `### 🖼️ Image Received (${names})\n\n` +
+        `I have received your attached image${imageAttachments.length > 1 ? "s" : ""} for prompt: **"${rawUserPrompt}"**.\n\n` +
+        `> **Note:** Full multimodal pixel vision analysis requires an OpenAI API key configured in **Settings → AI Engine → Custom API Key** (or \`OPENAI_API_KEY\` on the server). Once connected, I can inspect screenshots, diagrams, UI mockups, and text inside images directly!`;
+    } else if (!routed.toolUsed) {
+      // If no specialized computational tool was executed (i.e. questions, code, explanations, writing),
+      // query the live AI gateway with fallback to our high-intelligence generative synthesizer
       try {
         const liveAi = await fetchRealAiResponse(formattedMessages, effectiveSystemPrompt, userPrompt);
         if (liveAi && liveAi.length > 5) {
