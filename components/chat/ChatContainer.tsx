@@ -44,6 +44,7 @@ export function ChatContainer({
   const [error, setError] = React.useState<string | null>(null);
   const [title, setTitle] = React.useState(initialTitle);
   const [isPromptLibraryOpen, setIsPromptLibraryOpen] = React.useState(false);
+  const [isTemporaryChat, setIsTemporaryChat] = React.useState(false);
 
   const abortControllerRef = React.useRef<AbortController | null>(null);
   const activeConversationIdRef = React.useRef<string | undefined>(conversationId);
@@ -75,16 +76,35 @@ export function ChatContainer({
     setIsStreaming(false);
   };
 
+  const handleToggleTemporaryChat = () => {
+    if (isStreaming) return;
+    setIsTemporaryChat((prev) => {
+      const next = !prev;
+      setMessages([]);
+      setInput("");
+      setError(null);
+      activeConversationIdRef.current = undefined;
+      if (next && typeof window !== "undefined") {
+        window.history.replaceState(null, "", "/");
+      }
+      return next;
+    });
+  };
+
   const sendMessage = async (
     overridePrompt?: string,
     options?: {
       webSearch?: boolean;
+      imageMode?: boolean;
       attachments?: ChatAttachment[];
       overrideHistory?: MessageItem[];
       replaceHistory?: boolean;
     }
   ) => {
-    const rawText = (overridePrompt ?? input).trim();
+    let rawText = (overridePrompt ?? input).trim();
+    if (options?.imageMode && rawText && !/^(create|generate|draw|paint)\s+/i.test(rawText)) {
+      rawText = `Generate an image of ${rawText}`;
+    }
     const attachedFiles = options?.attachments || [];
     if ((!rawText && attachedFiles.length === 0) || isStreaming) return;
 
@@ -152,6 +172,7 @@ export function ChatContainer({
           })),
           customInstructions,
           replaceHistory: options?.replaceHistory,
+          temporaryChat: isTemporaryChat,
           apiKey: customKey,
         }),
       });
@@ -175,7 +196,7 @@ export function ChatContainer({
         ? decodeURIComponent(returnedTitleEncoded)
         : undefined;
 
-      if (returnedConvId && returnedConvId !== activeConversationIdRef.current) {
+      if (!isTemporaryChat && returnedConvId && returnedConvId !== activeConversationIdRef.current) {
         activeConversationIdRef.current = returnedConvId;
         if (returnedTitle) setTitle(returnedTitle);
         if (onConversationCreated) {
@@ -316,7 +337,16 @@ export function ChatContainer({
         onOpenPromptLibrary={() => setIsPromptLibraryOpen(true)}
         onExport={handleExport}
         hasMessages={messages.length > 0}
+        isTemporaryChat={isTemporaryChat}
+        onToggleTemporaryChat={handleToggleTemporaryChat}
       />
+
+      {/* Temporary Chat Active Banner */}
+      {isTemporaryChat && messages.length > 0 && (
+        <div className="mx-auto mt-1 px-3 py-1 rounded-full border border-dashed border-border bg-muted/40 text-[11px] text-muted-foreground select-none">
+          Temporary Chat — not saved to history
+        </div>
+      )}
 
       {/* Error banner */}
       {error && (
@@ -341,6 +371,20 @@ export function ChatContainer({
           <EmptyChat
             onSelectPrompt={(prompt) => sendMessage(prompt)}
             onOpenPromptLibrary={() => setIsPromptLibraryOpen(true)}
+            isTemporaryChat={isTemporaryChat}
+            composerSlot={
+              <MessageInput
+                input={input}
+                setInput={setInput}
+                onSubmit={(opts) => sendMessage(undefined, opts)}
+                isStreaming={isStreaming}
+                onStop={handleStop}
+                disabled={isStreaming}
+                onOpenAttachment={() => setIsPromptLibraryOpen(true)}
+                hideDisclaimer={true}
+                isTemporaryChat={isTemporaryChat}
+              />
+            }
           />
         ) : (
           <MessageList
@@ -354,16 +398,19 @@ export function ChatContainer({
         )}
       </main>
 
-      {/* Multiline Input box */}
-      <MessageInput
-        input={input}
-        setInput={setInput}
-        onSubmit={(opts) => sendMessage(undefined, opts)}
-        isStreaming={isStreaming}
-        onStop={handleStop}
-        disabled={isStreaming}
-        onOpenAttachment={() => setIsPromptLibraryOpen(true)}
-      />
+      {/* Bottom Multiline Input box (active conversation view) */}
+      {(messages.length > 0 || isStreaming) && (
+        <MessageInput
+          input={input}
+          setInput={setInput}
+          onSubmit={(opts) => sendMessage(undefined, opts)}
+          isStreaming={isStreaming}
+          onStop={handleStop}
+          disabled={isStreaming}
+          onOpenAttachment={() => setIsPromptLibraryOpen(true)}
+          isTemporaryChat={isTemporaryChat}
+        />
+      )}
 
       {/* Prompt Library & Dataset Modal */}
       <PromptLibraryModal

@@ -37,48 +37,45 @@ export function Sidebar({
   const content = (
     <div className="flex flex-col h-full bg-[hsl(var(--sidebar-bg))] border-r border-border w-64 sm:w-68 shrink-0 select-none">
       {/* Header / Brand & Top Actions matching ChatGPT */}
-      <div className="p-3 border-b border-border/50 flex items-center justify-between">
+      <div className="p-3 flex items-center justify-between">
+        <Button
+          variant="ghost"
+          size="iconSm"
+          onClick={() => {
+            if (onToggleDesktop) onToggleDesktop();
+            onCloseMobile();
+          }}
+          title="Close sidebar"
+          aria-label="Close sidebar"
+          className="text-muted-foreground hover:text-foreground cursor-pointer"
+        >
+          <PanelLeft className="h-4.5 w-4.5" />
+        </Button>
+
         <Link
           href="/"
-          className="flex items-center gap-2 font-bold text-foreground text-sm px-1 py-1 rounded-lg hover:opacity-85 transition-opacity"
+          className="flex items-center gap-1.5 font-semibold text-foreground text-sm px-1.5 py-1 rounded-lg hover:bg-muted/60 transition-colors"
         >
-          <div className="h-6 w-6 rounded-md bg-foreground text-background flex items-center justify-center">
-            <Sparkles className="h-3.5 w-3.5" />
+          <div className="h-5 w-5 rounded-full bg-foreground text-background flex items-center justify-center">
+            <Sparkles className="h-3 w-3" />
           </div>
-          <span className="font-bold tracking-tight text-sm">VenGPT</span>
+          <span className="font-semibold tracking-tight text-sm">VenGPT</span>
         </Link>
 
-        <div className="flex items-center gap-0.5">
-          {/* New Chat icon button */}
-          <Button
-            variant="ghost"
-            size="iconSm"
-            onClick={() => {
-              onNewChat();
-              onCloseMobile();
-            }}
-            title="New chat"
-            aria-label="New chat"
-            className="text-muted-foreground hover:text-foreground cursor-pointer"
-          >
-            <SquarePen className="h-4 w-4" />
-          </Button>
-
-          {/* Desktop collapse sidebar / Mobile close */}
-          <Button
-            variant="ghost"
-            size="iconSm"
-            onClick={() => {
-              if (onToggleDesktop) onToggleDesktop();
-              onCloseMobile();
-            }}
-            title="Close sidebar"
-            aria-label="Close sidebar"
-            className="text-muted-foreground hover:text-foreground cursor-pointer"
-          >
-            <PanelLeft className="h-4 w-4" />
-          </Button>
-        </div>
+        {/* New Chat icon button */}
+        <Button
+          variant="ghost"
+          size="iconSm"
+          onClick={() => {
+            onNewChat();
+            onCloseMobile();
+          }}
+          title="New chat (Ctrl+Shift+O)"
+          aria-label="New chat"
+          className="text-muted-foreground hover:text-foreground cursor-pointer"
+        >
+          <SquarePen className="h-4.5 w-4.5" />
+        </Button>
       </div>
 
       {/* Conversations List with Search and Temporal Grouping */}

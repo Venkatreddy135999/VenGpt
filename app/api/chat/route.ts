@@ -135,7 +135,9 @@ export async function POST(req: NextRequest) {
       customInstructions,
       attachments,
       replaceHistory,
+      temporaryChat,
     } = body;
+    const isTemporary = Boolean(temporaryChat);
 
     if (!Array.isArray(messages) || messages.length === 0) {
       return NextResponse.json(
@@ -175,46 +177,48 @@ export async function POST(req: NextRequest) {
 
     const userPrompt = `${rawUserPrompt}${attachmentBlock}`;
 
-    // 3. Resolve or create conversation
-    let resolvedConversationId = conversationId;
-    let conversationTitle = "New Conversation";
+    // 3. Resolve or create conversation (skip persistence in Temporary Chat mode)
+    let resolvedConversationId = isTemporary ? `temp-${Date.now()}` : conversationId;
+    let conversationTitle = isTemporary ? "Temporary Chat" : "New Conversation";
 
-    try {
-      if (conversationId) {
-        const existing = await db.conversation.findUnique({
-          where: { id: conversationId },
-        });
+    if (!isTemporary) {
+      try {
+        if (conversationId) {
+          const existing = await db.conversation.findUnique({
+            where: { id: conversationId },
+          });
 
-        if (existing && existing.clerkUserId === userId) {
-          resolvedConversationId = existing.id;
-          conversationTitle = existing.title;
+          if (existing && existing.clerkUserId === userId) {
+            resolvedConversationId = existing.id;
+            conversationTitle = existing.title;
+          }
         }
-      }
 
-      if (!resolvedConversationId) {
-        conversationTitle = cleanTitleFromMessage(rawUserPrompt);
-        const created = await db.conversation.create({
+        if (!resolvedConversationId) {
+          conversationTitle = cleanTitleFromMessage(rawUserPrompt);
+          const created = await db.conversation.create({
+            data: {
+              clerkUserId: userId,
+              title: conversationTitle,
+            },
+          });
+          resolvedConversationId = created.id;
+        }
+
+        // Save user message to database
+        await db.message.create({
           data: {
-            clerkUserId: userId,
-            title: conversationTitle,
+            conversationId: resolvedConversationId,
+            role: "user",
+            content: rawUserPrompt,
           },
         });
-        resolvedConversationId = created.id;
-      }
-
-      // Save user message to database
-      await db.message.create({
-        data: {
-          conversationId: resolvedConversationId,
-          role: "user",
-          content: rawUserPrompt,
-        },
-      });
-    } catch (dbErr) {
-      // Fallback in-memory ID if PostgreSQL is not currently connected
-      if (!resolvedConversationId) {
-        resolvedConversationId = `conv-${Date.now()}`;
-        conversationTitle = cleanTitleFromMessage(rawUserPrompt);
+      } catch (dbErr) {
+        // Fallback in-memory ID if PostgreSQL is not currently connected
+        if (!resolvedConversationId) {
+          resolvedConversationId = `conv-${Date.now()}`;
+          conversationTitle = cleanTitleFromMessage(rawUserPrompt);
+        }
       }
     }
 
@@ -226,18 +230,20 @@ export async function POST(req: NextRequest) {
         content: idx === arr.length - 1 && m.role === "user" ? userPrompt : m.content,
       }));
 
-    // Always keep memoryStore synced
-    saveMemoryConversation(resolvedConversationId, userId, conversationTitle);
-    if (replaceHistory) {
-      syncMemoryMessages(
-        resolvedConversationId,
-        formattedMessages.map((m) => ({
-          role: m.role,
-          content: m.role === "user" && m.content === userPrompt ? rawUserPrompt : m.content,
-        }))
-      );
-    } else {
-      addMemoryMessage(resolvedConversationId, "user", rawUserPrompt);
+    // Always keep memoryStore synced (unless Temporary Chat)
+    if (!isTemporary) {
+      saveMemoryConversation(resolvedConversationId, userId, conversationTitle);
+      if (replaceHistory) {
+        syncMemoryMessages(
+          resolvedConversationId,
+          formattedMessages.map((m) => ({
+            role: m.role,
+            content: m.role === "user" && m.content === userPrompt ? rawUserPrompt : m.content,
+          }))
+        );
+      } else {
+        addMemoryMessage(resolvedConversationId, "user", rawUserPrompt);
+      }
     }
 
     const modelName = model || process.env.OPENAI_MODEL || "gpt-4o-mini";
@@ -282,7 +288,7 @@ export async function POST(req: NextRequest) {
         messages: formattedMessages,
         temperature: parsedTemp,
         async onFinish({ text }) {
-          if (text && text.trim().length > 0) {
+          if (!isTemporary && text && text.trim().length > 0) {
             addMemoryMessage(resolvedConversationId, "assistant", text);
             try {
               await db.message.create({
@@ -341,22 +347,24 @@ export async function POST(req: NextRequest) {
 
     const stream = createSimulatedStream(answerText);
 
-    // Persist assistant message to database if available
-    try {
-      await db.message.create({
-        data: {
-          conversationId: resolvedConversationId,
-          role: "assistant",
-          content: answerText,
-        },
-      });
-      await db.conversation.update({
-        where: { id: resolvedConversationId },
-        data: { updatedAt: new Date() },
-      });
-    } catch {}
+    // Persist assistant message to database if available (skip in Temporary Chat)
+    if (!isTemporary) {
+      try {
+        await db.message.create({
+          data: {
+            conversationId: resolvedConversationId,
+            role: "assistant",
+            content: answerText,
+          },
+        });
+        await db.conversation.update({
+          where: { id: resolvedConversationId },
+          data: { updatedAt: new Date() },
+        });
+      } catch {}
 
-    addMemoryMessage(resolvedConversationId, "assistant", answerText);
+      addMemoryMessage(resolvedConversationId, "assistant", answerText);
+    }
 
     return new Response(stream, {
       headers: {

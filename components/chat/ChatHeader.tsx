@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   PanelLeft,
   SquarePen,
@@ -13,10 +14,12 @@ import {
   FileText,
   Code,
   Share2,
+  MessageSquareDashed,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { AVAILABLE_MODELS, getModelById } from "@/lib/ai";
+import { SignedIn, SignedOut, UserButton } from "@/components/auth/AuthControls";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,6 +39,8 @@ interface ChatHeaderProps {
   onOpenPromptLibrary?: () => void;
   onExport?: (format: "markdown" | "json") => void;
   hasMessages?: boolean;
+  isTemporaryChat?: boolean;
+  onToggleTemporaryChat?: () => void;
 }
 
 export function ChatHeader({
@@ -49,6 +54,8 @@ export function ChatHeader({
   onOpenPromptLibrary,
   onExport,
   hasMessages = false,
+  isTemporaryChat = false,
+  onToggleTemporaryChat,
 }: ChatHeaderProps) {
   const currentModel = getModelById(modelName);
   const [copiedShare, setCopiedShare] = React.useState(false);
@@ -167,19 +174,38 @@ export function ChatHeader({
         </DropdownMenu>
       </div>
 
-      {/* Right controls: Share, Export, Prompt library, Theme toggle, Settings */}
-      <div className="flex items-center gap-1 shrink-0">
-        {/* Share chat link */}
-        <Button
-          variant="ghost"
-          size="iconSm"
-          onClick={handleShare}
-          title={copiedShare ? "Link copied!" : "Share conversation link"}
-          aria-label="Share conversation"
-          className={`cursor-pointer ${copiedShare ? "text-emerald-500" : "text-muted-foreground hover:text-foreground"}`}
-        >
-          {copiedShare ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
-        </Button>
+      {/* Right controls matching chatgpt.com: Temporary Chat, Export/Share, Theme, Settings, Auth */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        {onToggleTemporaryChat && (
+          <Button
+            variant="ghost"
+            size="iconSm"
+            onClick={onToggleTemporaryChat}
+            title={isTemporaryChat ? "Temporary Chat active (click to exit)" : "Temporary Chat"}
+            aria-label="Toggle Temporary Chat"
+            className={`cursor-pointer transition-colors ${
+              isTemporaryChat
+                ? "bg-foreground text-background hover:bg-foreground/90 rounded-full"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <MessageSquareDashed className="h-4 w-4" />
+          </Button>
+        )}
+
+        {/* Share chat link (shown when conversation has messages) */}
+        {hasMessages && (
+          <Button
+            variant="ghost"
+            size="iconSm"
+            onClick={handleShare}
+            title={copiedShare ? "Link copied!" : "Share conversation link"}
+            aria-label="Share conversation"
+            className={`cursor-pointer ${copiedShare ? "text-emerald-500" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            {copiedShare ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
+          </Button>
+        )}
 
         {onExport && hasMessages && (
           <DropdownMenu>
@@ -213,17 +239,6 @@ export function ChatHeader({
           </DropdownMenu>
         )}
 
-        <Button
-          variant="ghost"
-          size="iconSm"
-          onClick={onOpenPromptLibrary}
-          title="Prompt Library & Datasets"
-          aria-label="Open Prompt Library"
-          className="text-muted-foreground hover:text-foreground cursor-pointer"
-        >
-          <BookOpen className="h-4 w-4" />
-        </Button>
-
         <ThemeToggle />
 
         <Button
@@ -236,6 +251,30 @@ export function ChatHeader({
         >
           <Settings2 className="h-4 w-4" />
         </Button>
+
+        {/* ChatGPT-style top-right Auth Pills */}
+        <SignedOut>
+          <div className="flex items-center gap-1.5 ml-1">
+            <Link
+              href="/sign-in"
+              className="px-3.5 py-1.5 rounded-full bg-foreground text-background text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap"
+            >
+              Log in
+            </Link>
+            <Link
+              href="/sign-up"
+              className="hidden sm:inline-flex px-3.5 py-1.5 rounded-full border border-border bg-background hover:bg-muted text-foreground text-xs font-medium transition-colors whitespace-nowrap"
+            >
+              Sign up for free
+            </Link>
+          </div>
+        </SignedOut>
+
+        <SignedIn>
+          <div className="ml-1 flex items-center">
+            <UserButton />
+          </div>
+        </SignedIn>
       </div>
     </header>
   );

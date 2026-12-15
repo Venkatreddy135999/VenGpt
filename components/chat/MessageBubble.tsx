@@ -176,10 +176,18 @@ export function MessageBubble({
     >
       <div
         className={cn(
-          "flex flex-col",
-          isUser ? "items-end max-w-[85%] sm:max-w-[70%]" : "items-start w-full max-w-3xl"
+          "flex",
+          isUser
+            ? "flex-col items-end max-w-[85%] sm:max-w-[70%]"
+            : "items-start gap-3 sm:gap-4 w-full max-w-3xl"
         )}
       >
+        {!isUser && (
+          <div className="h-7 w-7 rounded-full border border-border/80 bg-background flex items-center justify-center shrink-0 mt-0.5 shadow-2xs select-none">
+            <Sparkles className="h-3.5 w-3.5 text-foreground" />
+          </div>
+        )}
+        <div className={cn("flex flex-col min-w-0", isUser ? "items-end w-full" : "items-start flex-1")}>
         {isUser ? (
           /* User Message - ChatGPT Rounded Pill Style + Inline Edit */
           isEditing ? (
@@ -222,7 +230,7 @@ export function MessageBubble({
             </div>
           ) : (
             <div className="flex flex-col items-end">
-              <div className="rounded-3xl px-5 py-2.5 bg-muted/80 dark:bg-[#303030] text-foreground text-sm font-normal shadow-2xs whitespace-pre-wrap break-words leading-relaxed">
+              <div className="rounded-3xl px-5 py-2.5 bg-[#f4f4f4] dark:bg-[#2f2f2f] text-foreground text-[15px] font-normal shadow-2xs whitespace-pre-wrap break-words leading-relaxed">
                 {content}
               </div>
               <div className="flex items-center gap-1 mt-1 opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground">
@@ -461,6 +469,7 @@ export function MessageBubble({
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

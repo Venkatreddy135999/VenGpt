@@ -59,8 +59,7 @@ export function SignedIn({ children }: { children: React.ReactNode }) {
   }
 
   if (!mounted) return null;
-  // If no session exists yet, default to dev mode access
-  return session !== null || true ? <>{children}</> : null;
+  return session !== null ? <>{children}</> : null;
 }
 
 export function SignedOut({ children }: { children: React.ReactNode }) {

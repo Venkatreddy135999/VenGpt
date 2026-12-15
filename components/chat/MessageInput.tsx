@@ -13,6 +13,7 @@ import {
   BookOpen,
   X,
   Paperclip,
+  Lightbulb,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -34,12 +35,14 @@ export interface ChatAttachment {
 interface MessageInputProps {
   input: string;
   setInput: (value: string) => void;
-  onSubmit: (options?: { webSearch?: boolean; attachments?: ChatAttachment[] }) => void;
+  onSubmit: (options?: { webSearch?: boolean; imageMode?: boolean; attachments?: ChatAttachment[] }) => void;
   isStreaming: boolean;
   onStop: () => void;
   disabled?: boolean;
   onOpenAttachment?: () => void;
   textareaRefExternal?: React.RefObject<HTMLTextAreaElement | null>;
+  hideDisclaimer?: boolean;
+  isTemporaryChat?: boolean;
 }
 
 const ACCEPTED_TEXT_EXTENSIONS = new Set([
@@ -63,6 +66,8 @@ export function MessageInput({
   disabled = false,
   onOpenAttachment,
   textareaRefExternal,
+  hideDisclaimer = false,
+  isTemporaryChat = false,
 }: MessageInputProps) {
   const internalRef = React.useRef<HTMLTextAreaElement>(null);
   const textareaRef = textareaRefExternal || internalRef;
@@ -70,6 +75,7 @@ export function MessageInput({
   const imageInputRef = React.useRef<HTMLInputElement>(null);
 
   const [isWebSearch, setIsWebSearch] = React.useState(false);
+  const [isImageMode, setIsImageMode] = React.useState(false);
   const [isListening, setIsListening] = React.useState(false);
   const [attachments, setAttachments] = React.useState<ChatAttachment[]>([]);
   const [isDragging, setIsDragging] = React.useState(false);
@@ -194,6 +200,7 @@ export function MessageInput({
       setAttachments([]);
       onSubmit({
         webSearch: isWebSearch,
+        imageMode: isImageMode,
         attachments: currentAttachments.length > 0 ? currentAttachments : undefined,
       });
     }
@@ -312,7 +319,11 @@ export function MessageInput({
           placeholder={
             attachments.length > 0
               ? "Ask a question about your attached file(s)..."
-              : "Message VenGPT..."
+              : isImageMode
+              ? "Describe an image to create..."
+              : isTemporaryChat
+              ? "Ask anything in Temporary Chat..."
+              : "Ask anything"
           }
           disabled={disabled}
           rows={1}
@@ -377,11 +388,14 @@ export function MessageInput({
             {/* ChatGPT Web Search toggle */}
             <button
               type="button"
-              onClick={() => setIsWebSearch((prev) => !prev)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
+              onClick={() => {
+                setIsWebSearch((prev) => !prev);
+                setIsImageMode(false);
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all cursor-pointer ${
                 isWebSearch
-                  ? "bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/10"
+                  ? "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30 shadow-2xs"
+                  : "border-border/70 text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/10"
               }`}
               title={isWebSearch ? "Web Search enabled" : "Search the web"}
               aria-label="Toggle web search"
@@ -389,6 +403,39 @@ export function MessageInput({
               <Globe className="h-3.5 w-3.5" />
               <span className="text-[11px] font-medium">Search</span>
             </button>
+
+            {/* ChatGPT Create Image toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsImageMode((prev) => !prev);
+                setIsWebSearch(false);
+              }}
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                isImageMode
+                  ? "bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/30 shadow-2xs"
+                  : "border-border/70 text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/10"
+              }`}
+              title="Create an AI image"
+              aria-label="Toggle image creation"
+            >
+              <ImageIcon className="h-3.5 w-3.5" />
+              <span className="text-[11px] font-medium">Create image</span>
+            </button>
+
+            {/* Quick Prompt Persona shortcut */}
+            {onOpenAttachment && (
+              <button
+                type="button"
+                onClick={onOpenAttachment}
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-border/70 text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/10 transition-all cursor-pointer"
+                title="Browse 300+ Prompts & Personas"
+                aria-label="Prompt Library"
+              >
+                <Lightbulb className="h-3.5 w-3.5" />
+                <span className="text-[11px] font-medium">Prompts</span>
+              </button>
+            )}
           </div>
 
           {/* Right tools: Voice Input and Send/Stop button */}
@@ -443,9 +490,11 @@ export function MessageInput({
         </div>
       </div>
 
-      <p className="text-[11px] text-center text-muted-foreground/80 mt-2 select-none">
-        VenGPT can make mistakes. Verify important information.
-      </p>
+      {!hideDisclaimer && (
+        <p className="text-[11px] text-center text-muted-foreground/80 mt-2 select-none">
+          VenGPT can make mistakes. Check important info.
+        </p>
+      )}
     </div>
   );
 }
