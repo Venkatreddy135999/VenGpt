@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, Copy, Eye, Code2 } from "lucide-react";
+import { Check, Copy, Eye, Code2, PanelRightOpen } from "lucide-react";
 import Prism from "prismjs";
 
 // Import common syntax highlighters
@@ -22,6 +22,7 @@ import "prismjs/components/prism-go";
 interface CodeBlockProps {
   language?: string;
   value: string;
+  onOpenCanvas?: (doc: { title?: string; language?: string; content: string }) => void;
 }
 
 const LANGUAGE_MAP: Record<string, string> = {
@@ -50,7 +51,7 @@ const LANGUAGE_MAP: Record<string, string> = {
   golang: "go",
 };
 
-export function CodeBlock({ language, value }: CodeBlockProps) {
+export function CodeBlock({ language, value, onOpenCanvas }: CodeBlockProps) {
   const [copied, setCopied] = React.useState(false);
   const [showPreview, setShowPreview] = React.useState(false);
 
@@ -112,6 +113,23 @@ export function CodeBlock({ language, value }: CodeBlockProps) {
                   <span className="text-[11px] font-sans">Preview</span>
                 </>
               )}
+            </button>
+          )}
+          {onOpenCanvas && (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenCanvas({
+                  title: `${displayLang} snippet`,
+                  language: normalizedLang || "text",
+                  content: value,
+                })
+              }
+              aria-label="Open in Canvas"
+              className="flex items-center gap-1 text-xs text-zinc-300 hover:text-white transition-colors py-0.5 px-2 rounded hover:bg-zinc-700/60 cursor-pointer"
+            >
+              <PanelRightOpen className="h-3.5 w-3.5 text-purple-400" />
+              <span className="text-[11px] font-sans">Canvas</span>
             </button>
           )}
           <button

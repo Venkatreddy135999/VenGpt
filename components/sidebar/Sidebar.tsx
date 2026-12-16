@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Plus, Settings, X, Sparkles, PanelLeft, SquarePen } from "lucide-react";
+import { Plus, Settings, X, Sparkles, PanelLeft, SquarePen, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConversationList } from "@/components/sidebar/ConversationList";
 import { ConversationItemData } from "@/components/sidebar/ConversationItem";
@@ -19,7 +19,9 @@ interface SidebarProps {
   onNewChat: () => void;
   onRename: (id: string, newTitle: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  onTogglePin?: (id: string) => void;
   onOpenSettings: () => void;
+  onOpenSearch?: () => void;
 }
 
 export function Sidebar({
@@ -32,7 +34,9 @@ export function Sidebar({
   onNewChat,
   onRename,
   onDelete,
+  onTogglePin,
   onOpenSettings,
+  onOpenSearch,
 }: SidebarProps) {
   const content = (
     <div className="flex flex-col h-full bg-[hsl(var(--sidebar-bg))] border-r border-border w-64 sm:w-68 shrink-0 select-none">
@@ -78,12 +82,35 @@ export function Sidebar({
         </Button>
       </div>
 
+      {/* ChatGPT Quick Navigation Actions */}
+      {onOpenSearch && (
+        <div className="px-3 pb-1.5 flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              onOpenSearch();
+              onCloseMobile();
+            }}
+            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2 font-medium">
+              <Search className="h-3.5 w-3.5" />
+              <span>Search chats</span>
+            </span>
+            <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted/70 border border-border/60">
+              Ctrl+K
+            </kbd>
+          </button>
+        </div>
+      )}
+
       {/* Conversations List with Search and Temporal Grouping */}
       <ConversationList
         conversations={conversations}
         activeId={activeId}
         onRename={onRename}
         onDelete={onDelete}
+        onTogglePin={onTogglePin}
         onSelect={onCloseMobile}
       />
 

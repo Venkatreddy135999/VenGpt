@@ -14,6 +14,8 @@ import {
   X,
   Paperclip,
   Lightbulb,
+  Brain,
+  AudioLines,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -35,11 +37,12 @@ export interface ChatAttachment {
 interface MessageInputProps {
   input: string;
   setInput: (value: string) => void;
-  onSubmit: (options?: { webSearch?: boolean; imageMode?: boolean; attachments?: ChatAttachment[] }) => void;
+  onSubmit: (options?: { webSearch?: boolean; imageMode?: boolean; reasonMode?: boolean; attachments?: ChatAttachment[] }) => void;
   isStreaming: boolean;
   onStop: () => void;
   disabled?: boolean;
   onOpenAttachment?: () => void;
+  onOpenVoiceMode?: () => void;
   textareaRefExternal?: React.RefObject<HTMLTextAreaElement | null>;
   hideDisclaimer?: boolean;
   isTemporaryChat?: boolean;
@@ -65,6 +68,7 @@ export function MessageInput({
   onStop,
   disabled = false,
   onOpenAttachment,
+  onOpenVoiceMode,
   textareaRefExternal,
   hideDisclaimer = false,
   isTemporaryChat = false,
@@ -76,6 +80,7 @@ export function MessageInput({
 
   const [isWebSearch, setIsWebSearch] = React.useState(false);
   const [isImageMode, setIsImageMode] = React.useState(false);
+  const [isReasonMode, setIsReasonMode] = React.useState(false);
   const [isListening, setIsListening] = React.useState(false);
   const [attachments, setAttachments] = React.useState<ChatAttachment[]>([]);
   const [isDragging, setIsDragging] = React.useState(false);
@@ -201,6 +206,7 @@ export function MessageInput({
       onSubmit({
         webSearch: isWebSearch,
         imageMode: isImageMode,
+        reasonMode: isReasonMode,
         attachments: currentAttachments.length > 0 ? currentAttachments : undefined,
       });
     }
@@ -404,12 +410,32 @@ export function MessageInput({
               <span className="text-[11px] font-medium">Search</span>
             </button>
 
+            {/* ChatGPT Reason / Think toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsReasonMode((prev) => !prev);
+                setIsImageMode(false);
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                isReasonMode
+                  ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 shadow-2xs"
+                  : "border-border/70 text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/10"
+              }`}
+              title={isReasonMode ? "Deep reasoning enabled" : "Think before responding"}
+              aria-label="Toggle reasoning mode"
+            >
+              <Brain className="h-3.5 w-3.5" />
+              <span className="text-[11px] font-medium">Reason</span>
+            </button>
+
             {/* ChatGPT Create Image toggle */}
             <button
               type="button"
               onClick={() => {
                 setIsImageMode((prev) => !prev);
                 setIsWebSearch(false);
+                setIsReasonMode(false);
               }}
               className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all cursor-pointer ${
                 isImageMode
@@ -459,7 +485,7 @@ export function MessageInput({
               )}
             </button>
 
-            {/* Circular Send / Stop button matching ChatGPT */}
+            {/* Voice Mode + Circular Send / Stop button matching ChatGPT */}
             {isStreaming ? (
               <button
                 type="button"
@@ -469,6 +495,17 @@ export function MessageInput({
                 className="h-8 w-8 rounded-full bg-foreground text-background flex items-center justify-center hover:opacity-85 transition-opacity cursor-pointer"
               >
                 <Square className="h-3 w-3 fill-current" />
+              </button>
+            ) : isInputEmpty && onOpenVoiceMode ? (
+              <button
+                type="button"
+                onClick={onOpenVoiceMode}
+                disabled={disabled}
+                title="Use Voice Mode"
+                aria-label="Open Voice Mode"
+                className="h-8 w-8 rounded-full bg-foreground text-background flex items-center justify-center hover:opacity-90 shadow-2xs active:scale-95 transition-all cursor-pointer"
+              >
+                <AudioLines className="h-4 w-4" />
               </button>
             ) : (
               <button

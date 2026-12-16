@@ -18,8 +18,13 @@ import {
   Pencil,
   CornerDownRight,
   Paperclip,
+  Brain,
+  ChevronDown,
+  ChevronRight,
+  PanelRightOpen,
 } from "lucide-react";
 import { CodeBlock } from "@/components/chat/CodeBlock";
+import { CanvasDocument } from "@/components/chat/CanvasPanel";
 import { cn } from "@/lib/utils";
 
 export interface MessageProps {
@@ -31,6 +36,7 @@ export interface MessageProps {
   onRegenerate?: () => void;
   onEdit?: (messageId: string, newContent: string) => void;
   onFollowUp?: (prompt: string) => void;
+  onOpenCanvas?: (doc: CanvasDocument) => void;
 }
 
 function getSmartFollowUps(content: string): string[] {
@@ -64,6 +70,31 @@ interface ImagePayload {
   caption?: string;
 }
 
+function splitThoughtAndAnswer(raw: string): {
+  thought: string | null;
+  answer: string;
+  isThinkingInProgress: boolean;
+} {
+  if (!raw) return { thought: null, answer: "", isThinkingInProgress: false };
+  const closedMatch = raw.match(/^<thought>([\s\S]*?)<\/thought>\s*([\s\S]*)$/i);
+  if (closedMatch) {
+    return {
+      thought: closedMatch[1].trim(),
+      answer: closedMatch[2].trim(),
+      isThinkingInProgress: false,
+    };
+  }
+  const openMatch = raw.match(/^<thought>([\s\S]*)$/i);
+  if (openMatch) {
+    return {
+      thought: openMatch[1].trim(),
+      answer: "",
+      isThinkingInProgress: true,
+    };
+  }
+  return { thought: null, answer: raw, isThinkingInProgress: false };
+}
+
 export function MessageBubble({
   id,
   role,
@@ -73,6 +104,7 @@ export function MessageBubble({
   onRegenerate,
   onEdit,
   onFollowUp,
+  onOpenCanvas,
 }: MessageProps) {
   const [copied, setCopied] = React.useState(false);
   const [imgLoaded, setImgLoaded] = React.useState(false);
@@ -80,7 +112,13 @@ export function MessageBubble({
   const [isSpeaking, setIsSpeaking] = React.useState(false);
   const [isEditing, setIsEditing] = React.useState(false);
   const [editValue, setEditValue] = React.useState(content);
+  const [showThought, setShowThought] = React.useState(false);
   const isUser = role === "user";
+
+  const { thought, answer, isThinkingInProgress } = React.useMemo(
+    () => (isUser ? { thought: null, answer: content, isThinkingInProgress: false } : splitThoughtAndAnswer(content)),
+    [content, isUser]
+  );
 
   React.useEffect(() => {
     setEditValue(content);
@@ -118,7 +156,7 @@ export function MessageBubble({
 
   const onCopy = async () => {
     if (!content) return;
-    const textToCopy = imagePayload ? imagePayload.url : content;
+    const textToCopy = imagePayload ? imagePayload.url : answer || content;
     await navigator.clipboard.writeText(textToCopy);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -151,7 +189,7 @@ export function MessageBubble({
     }
 
     // Strip markdown formatting symbols for natural voice synthesis
-    const plainText = content
+    const plainText = (answer || content)
       .replace(/[*_#`~>\[\]\(\)]/g, "")
       .replace(/https?:\/\/\S+/g, "")
       .trim();
@@ -326,6 +364,30 @@ export function MessageBubble({
                 <span>RAG Grounded Intelligence</span>
               </div>
             )}
+            {!isUser && thought && (
+              <div className="mb-3 rounded-xl border border-border/70 bg-muted/30 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowThought((prev) => !prev)}
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Brain className={cn("h-3.5 w-3.5 text-amber-500", isThinkingInProgress && "animate-pulse")} />
+                    <span>{isThinkingInProgress ? "Thinking..." : "Thought process"}</span>
+                  </span>
+                  {showThought || isThinkingInProgress ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                {(showThought || isThinkingInProgress) && (
+                  <div className="px-3 pb-2.5 pt-1 text-xs text-muted-foreground whitespace-pre-wrap border-t border-border/50 leading-relaxed">
+                    {thought}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="prose dark:prose-invert max-w-none">
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
@@ -339,6 +401,7 @@ export function MessageBubble({
                         <CodeBlock
                           language={match ? match[1] : undefined}
                           value={codeString}
+                          onOpenCanvas={onOpenCanvas}
                         />
                       );
                     }
@@ -375,7 +438,7 @@ export function MessageBubble({
                   },
                 }}
               >
-                {content}
+                {answer}
               </ReactMarkdown>
 
               {/* Blinking cursor while actively streaming */}
@@ -446,6 +509,25 @@ export function MessageBubble({
                     className="p-1.5 rounded-md hover:bg-muted/70 hover:text-foreground transition-colors cursor-pointer text-xs flex items-center gap-1 ml-1"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
+                )}
+
+                {/* Open full response in Canvas */}
+                {onOpenCanvas && (answer || content) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenCanvas({
+                        title: "Draft Document",
+                        language: "markdown",
+                        content: answer || content,
+                      })
+                    }
+                    title="Open in Canvas editor"
+                    aria-label="Open in Canvas"
+                    className="p-1.5 rounded-md hover:bg-muted/70 hover:text-foreground transition-colors cursor-pointer text-xs flex items-center gap-1 ml-0.5"
+                  >
+                    <PanelRightOpen className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>

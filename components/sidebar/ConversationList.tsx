@@ -21,6 +21,7 @@ interface ConversationListProps {
   activeId?: string;
   onRename: (id: string, newTitle: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  onTogglePin?: (id: string) => void;
   onSelect?: () => void;
 }
 
@@ -32,6 +33,7 @@ function groupConversationsByDate(conversations: ConversationItemData[]) {
   const startOf30Days = startOfToday - 29 * 86400000;
 
   const groups: { [key: string]: ConversationItemData[] } = {
+    Pinned: [],
     Today: [],
     Yesterday: [],
     "Previous 7 Days": [],
@@ -40,6 +42,11 @@ function groupConversationsByDate(conversations: ConversationItemData[]) {
   };
 
   for (const item of conversations) {
+    if (item.isPinned) {
+      groups["Pinned"].push(item);
+      continue;
+    }
+
     const rawTime = item.updatedAt || item.createdAt;
     const time = rawTime ? new Date(rawTime).getTime() : startOfToday;
 
@@ -64,6 +71,7 @@ export function ConversationList({
   activeId,
   onRename,
   onDelete,
+  onTogglePin,
   onSelect,
 }: ConversationListProps) {
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -140,6 +148,7 @@ export function ConversationList({
                       isActive={item.id === activeId}
                       onRename={onRename}
                       onDelete={(id) => setDeleteTargetId(id)}
+                      onTogglePin={onTogglePin}
                       onSelect={onSelect}
                     />
                   ))}
@@ -156,6 +165,7 @@ export function ConversationList({
               isActive={item.id === activeId}
               onRename={onRename}
               onDelete={(id) => setDeleteTargetId(id)}
+              onTogglePin={onTogglePin}
               onSelect={onSelect}
             />
           ))

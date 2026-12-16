@@ -298,11 +298,11 @@ export function SettingsDialog({
                   <div className="pt-2 border-t border-border/60">
                     <label className="text-sm font-medium block mb-1">Custom API Key (Optional)</label>
                     <p className="text-xs text-muted-foreground mb-2">
-                      Provide your OpenAI or Groq API key for unlimited live streaming. Persisted locally in your browser.
+                      Supports OpenAI (<code className="text-[10px]">sk-...</code>), Groq (<code className="text-[10px]">gsk_...</code>), Google Gemini (<code className="text-[10px]">AIza...</code>), and OpenRouter (<code className="text-[10px]">sk-or-...</code>) for live streaming. Persisted locally in your browser.
                     </p>
                     <input
                       type="password"
-                      placeholder="sk-... or gsk_..."
+                      placeholder="sk-..., gsk_..., AIza..., or sk-or-..."
                       value={customApiKey}
                       onChange={(e) => handleApiKeyChange(e.target.value)}
                       className="w-full text-xs font-mono rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:outline-none focus:ring-1 focus:ring-ring"

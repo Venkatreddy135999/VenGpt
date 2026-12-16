@@ -4,6 +4,7 @@ import * as React from "react";
 import { ChevronDown } from "lucide-react";
 import { MessageBubble } from "@/components/chat/MessageBubble";
 import { TypingIndicator } from "@/components/chat/TypingIndicator";
+import { CanvasDocument } from "@/components/chat/CanvasPanel";
 
 export interface MessageItem {
   id: string;
@@ -18,6 +19,7 @@ interface MessageListProps {
   onRegenerateLast?: () => void;
   onEditMessage?: (messageId: string, newContent: string) => void;
   onFollowUp?: (prompt: string) => void;
+  onOpenCanvas?: (doc: CanvasDocument) => void;
 }
 
 export function MessageList({
@@ -27,6 +29,7 @@ export function MessageList({
   onRegenerateLast,
   onEditMessage,
   onFollowUp,
+  onOpenCanvas,
 }: MessageListProps) {
   const bottomRef = React.useRef<HTMLDivElement>(null);
   const containerRef = React.useRef<HTMLDivElement>(null);
@@ -72,6 +75,7 @@ export function MessageList({
               onRegenerate={isLastAssistant ? onRegenerateLast : undefined}
               onEdit={msg.role === "user" && !isStreaming ? onEditMessage : undefined}
               onFollowUp={isLastAssistant && !isStreaming ? onFollowUp : undefined}
+              onOpenCanvas={msg.role === "assistant" ? onOpenCanvas : undefined}
             />
           );
         })}

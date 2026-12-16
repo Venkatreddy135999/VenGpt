@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { MessageSquare, MoreHorizontal, Pencil, Trash2, Check, X, Share2 } from "lucide-react";
+import { MessageSquare, MoreHorizontal, Pencil, Trash2, Check, X, Share2, Pin, PinOff } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,6 +16,7 @@ export interface ConversationItemData {
   title: string;
   createdAt: string | Date;
   updatedAt: string | Date;
+  isPinned?: boolean;
 }
 
 interface ConversationItemProps {
@@ -23,6 +24,7 @@ interface ConversationItemProps {
   isActive: boolean;
   onRename: (id: string, newTitle: string) => Promise<void>;
   onDelete: (id: string) => void;
+  onTogglePin?: (id: string) => void;
   onSelect?: () => void;
 }
 
@@ -31,6 +33,7 @@ export function ConversationItem({
   isActive,
   onRename,
   onDelete,
+  onTogglePin,
   onSelect,
 }: ConversationItemProps) {
   const [isEditing, setIsEditing] = React.useState(false);
@@ -112,8 +115,9 @@ export function ConversationItem({
       >
         <MessageSquare className="h-4 w-4 shrink-0 opacity-70" />
         <div className="flex flex-col min-w-0 flex-1">
-          <span className="truncate text-xs leading-snug">
-            {conversation.title}
+          <span className="truncate text-xs leading-snug flex items-center gap-1">
+            {conversation.isPinned && <Pin className="h-2.5 w-2.5 text-amber-500 shrink-0" />}
+            <span className="truncate">{conversation.title}</span>
           </span>
           <span className="text-[10px] text-muted-foreground/70 font-normal">
             {formatDate(conversation.updatedAt)}
@@ -133,6 +137,27 @@ export function ConversationItem({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-36">
+            {onTogglePin && (
+              <DropdownMenuItem
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTogglePin(conversation.id);
+                }}
+                className="gap-2 text-xs cursor-pointer"
+              >
+                {conversation.isPinned ? (
+                  <>
+                    <PinOff className="h-3.5 w-3.5" />
+                    <span>Unpin</span>
+                  </>
+                ) : (
+                  <>
+                    <Pin className="h-3.5 w-3.5" />
+                    <span>Pin chat</span>
+                  </>
+                )}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem
               onClick={(e) => {
                 e.stopPropagation();

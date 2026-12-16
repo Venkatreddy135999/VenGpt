@@ -5,8 +5,40 @@ import { useRouter } from "next/navigation";
 import { Sidebar } from "@/components/sidebar/Sidebar";
 import { ChatContainer } from "@/components/chat/ChatContainer";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
+import { SearchChatsModal } from "@/components/sidebar/SearchChatsModal";
 import { ConversationItemData } from "@/components/sidebar/ConversationItem";
 import { MessageItem } from "@/components/chat/MessageList";
+
+const PINNED_STORAGE_KEY = "vengpt_pinned_chats";
+const LOCAL_CONVS_STORAGE_KEY = "vengpt_local_conversations";
+
+function readPinnedSet(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(PINNED_STORAGE_KEY);
+    if (raw) return new Set(JSON.parse(raw));
+  } catch {}
+  return new Set();
+}
+
+function readLocalConversations(): ConversationItemData[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(LOCAL_CONVS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    }
+  } catch {}
+  return [];
+}
+
+function persistLocalConversations(list: ConversationItemData[]) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(LOCAL_CONVS_STORAGE_KEY, JSON.stringify(list.slice(0, 100)));
+  } catch {}
+}
 
 interface ChatAppShellProps {
   conversationId?: string;
@@ -24,6 +56,7 @@ export function ChatAppShell({
   const [isDesktopSidebarOpen, setIsDesktopSidebarOpen] = React.useState(true);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = React.useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = React.useState(false);
+  const [isSearchOpen, setIsSearchOpen] = React.useState(false);
   const [selectedModel, setSelectedModel] = React.useState("gpt-4o-mini");
   const [temperature, setTemperature] = React.useState(0.7);
 
@@ -75,15 +108,40 @@ export function ChatAppShell({
     } catch {}
   };
 
-  // Fetch conversations list
+  // Fetch conversations list & merge resiliently with localStorage cache
   const fetchConversations = React.useCallback(async () => {
+    const pinnedSet = readPinnedSet();
+    const cachedLocal = readLocalConversations();
+
+    if (cachedLocal.length > 0) {
+      setConversations(
+        cachedLocal.map((c) => ({ ...c, isPinned: pinnedSet.has(c.id) }))
+      );
+    }
+
     try {
       const res = await fetch("/api/conversations");
       if (res.ok) {
         const data = await res.json();
-        if (data?.conversations) {
-          setConversations(data.conversations);
+        const remoteList: ConversationItemData[] = Array.isArray(data?.conversations)
+          ? data.conversations
+          : [];
+        const mergedMap = new Map<string, ConversationItemData>();
+
+        for (const c of cachedLocal) {
+          mergedMap.set(c.id, { ...c, isPinned: pinnedSet.has(c.id) });
         }
+        for (const c of remoteList) {
+          mergedMap.set(c.id, { ...c, isPinned: pinnedSet.has(c.id) });
+        }
+
+        const merged = Array.from(mergedMap.values()).sort(
+          (a, b) =>
+            new Date(b.updatedAt || b.createdAt).getTime() -
+            new Date(a.updatedAt || a.createdAt).getTime()
+        );
+        setConversations(merged);
+        persistLocalConversations(merged);
       }
     } catch (err) {
       console.error("Failed to load conversations:", err);
@@ -99,7 +157,7 @@ export function ChatAppShell({
   }, [router]);
 
   // Global ChatGPT-style keyboard shortcuts:
-  // Ctrl/Cmd + Shift + O -> New Chat | Ctrl/Cmd + B -> Toggle Sidebar
+  // Ctrl/Cmd + Shift + O -> New Chat | Ctrl/Cmd + B -> Toggle Sidebar | Ctrl/Cmd + K -> Search Chats
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") {
@@ -108,11 +166,32 @@ export function ChatAppShell({
       } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "b") {
         e.preventDefault();
         handleToggleDesktopSidebar();
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsSearchOpen((prev) => !prev);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleNewChat]);
+
+  const handleTogglePin = (id: string) => {
+    const pinnedSet = readPinnedSet();
+    const nextPinned = !pinnedSet.has(id);
+    if (nextPinned) {
+      pinnedSet.add(id);
+    } else {
+      pinnedSet.delete(id);
+    }
+    try {
+      localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(Array.from(pinnedSet)));
+    } catch {}
+    setConversations((prev) => {
+      const next = prev.map((c) => (c.id === id ? { ...c, isPinned: nextPinned } : c));
+      persistLocalConversations(next);
+      return next;
+    });
+  };
 
   const handleRename = async (id: string, newTitle: string) => {
     try {
@@ -122,9 +201,11 @@ export function ChatAppShell({
         body: JSON.stringify({ title: newTitle }),
       });
       if (res.ok) {
-        setConversations((prev) =>
-          prev.map((c) => (c.id === id ? { ...c, title: newTitle } : c))
-        );
+        setConversations((prev) => {
+          const next = prev.map((c) => (c.id === id ? { ...c, title: newTitle } : c));
+          persistLocalConversations(next);
+          return next;
+        });
       }
     } catch (err) {
       console.error("Rename error:", err);
@@ -133,44 +214,63 @@ export function ChatAppShell({
 
   const handleDelete = async (id: string) => {
     try {
-      const res = await fetch(`/api/conversations/${id}`, {
+      await fetch(`/api/conversations/${id}`, {
         method: "DELETE",
       });
-      if (res.ok) {
-        setConversations((prev) => prev.filter((c) => c.id !== id));
-        if (conversationId === id) {
-          router.push("/chat");
-        }
-      }
     } catch (err) {
       console.error("Delete error:", err);
+    }
+    try {
+      localStorage.removeItem(`vengpt_local_messages_${id}`);
+      const pinned = readPinnedSet();
+      pinned.delete(id);
+      localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(Array.from(pinned)));
+    } catch {}
+    setConversations((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      persistLocalConversations(next);
+      return next;
+    });
+    if (conversationId === id) {
+      router.push("/chat");
     }
   };
 
   const handleClearAll = async () => {
     try {
-      const res = await fetch("/api/conversations", {
+      await fetch("/api/conversations", {
         method: "DELETE",
       });
-      if (res.ok) {
-        setConversations([]);
-        router.push("/chat");
-      }
     } catch (err) {
       console.error("Clear all error:", err);
     }
+    try {
+      for (const c of conversations) {
+        localStorage.removeItem(`vengpt_local_messages_${c.id}`);
+      }
+      localStorage.removeItem(LOCAL_CONVS_STORAGE_KEY);
+      localStorage.removeItem(PINNED_STORAGE_KEY);
+    } catch {}
+    setConversations([]);
+    router.push("/chat");
   };
 
   const handleConversationCreated = (newId: string, newTitle: string) => {
-    setConversations((prev) => [
-      {
-        id: newId,
-        title: newTitle,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      ...prev.filter((c) => c.id !== newId),
-    ]);
+    const pinnedSet = readPinnedSet();
+    setConversations((prev) => {
+      const next = [
+        {
+          id: newId,
+          title: newTitle,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          isPinned: pinnedSet.has(newId),
+        },
+        ...prev.filter((c) => c.id !== newId),
+      ];
+      persistLocalConversations(next);
+      return next;
+    });
   };
 
   return (
@@ -186,7 +286,9 @@ export function ChatAppShell({
         onNewChat={handleNewChat}
         onRename={handleRename}
         onDelete={handleDelete}
+        onTogglePin={handleTogglePin}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSearch={() => setIsSearchOpen(true)}
       />
 
       {/* Main Chat View */}
@@ -213,6 +315,13 @@ export function ChatAppShell({
         temperature={temperature}
         onTemperatureChange={handleTemperatureChange}
         onClearAllConversations={handleClearAll}
+      />
+      {/* Quick Chat Search Modal (Ctrl/Cmd+K) */}
+      <SearchChatsModal
+        open={isSearchOpen}
+        onOpenChange={setIsSearchOpen}
+        conversations={conversations}
+        onNewChat={handleNewChat}
       />
     </div>
   );

@@ -6,6 +6,7 @@ import { CodingTool } from "./CodingTool";
 import { ContextualFollowupTool } from "./ContextualFollowupTool";
 import { TextRewriterTool, SummarizerTool, ExplanationTool } from "./TextTools";
 import { RAGKnowledgeTool } from "./RAGKnowledgeTool";
+import { TranslationTool } from "./TranslationTool";
 
 export * from "./types";
 export * from "./ImageGenerationTool";
@@ -15,12 +16,13 @@ export * from "./CodingTool";
 export * from "./ContextualFollowupTool";
 export * from "./TextTools";
 export * from "./RAGKnowledgeTool";
+export * from "./TranslationTool";
 
-// Active tool registry - Only keep high-fidelity tools that perform genuine computation
-// (Text, coding, and explanations are delegated to the unified generative AI engine)
+// Active tool registry - High-fidelity computational, retrieval & transformation tools
 export const REGISTERED_TOOLS: AITool[] = [
   new ImageGenerationTool(),
   new CalculatorTool(),
+  new TranslationTool(),
   new CurrentInfoTool(),
   new RAGKnowledgeTool(),
 ];

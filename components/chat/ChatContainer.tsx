@@ -7,6 +7,8 @@ import { MessageList, MessageItem } from "@/components/chat/MessageList";
 import { MessageInput, ChatAttachment } from "@/components/chat/MessageInput";
 import { EmptyChat } from "@/components/chat/EmptyChat";
 import { PromptLibraryModal } from "@/components/chat/PromptLibraryModal";
+import { CanvasPanel, CanvasDocument } from "@/components/chat/CanvasPanel";
+import { VoiceModeModal } from "@/components/chat/VoiceModeModal";
 import { AlertCircle, X } from "lucide-react";
 
 interface ChatContainerProps {
@@ -44,18 +46,55 @@ export function ChatContainer({
   const [error, setError] = React.useState<string | null>(null);
   const [title, setTitle] = React.useState(initialTitle);
   const [isPromptLibraryOpen, setIsPromptLibraryOpen] = React.useState(false);
+  const [isVoiceModeOpen, setIsVoiceModeOpen] = React.useState(false);
   const [isTemporaryChat, setIsTemporaryChat] = React.useState(false);
+  const [canvasDoc, setCanvasDoc] = React.useState<CanvasDocument | null>(null);
 
   const abortControllerRef = React.useRef<AbortController | null>(null);
   const activeConversationIdRef = React.useRef<string | undefined>(conversationId);
 
-  // Sync state if conversationId or initialMessages change from route navigation
+  // Sync state if conversationId or initialMessages change from route navigation,
+  // with localStorage fallback if server restarted / memoryStore cleared
   React.useEffect(() => {
     activeConversationIdRef.current = conversationId;
+    setError(null);
+
+    if (initialMessages.length > 0) {
+      setMessages(initialMessages);
+      setTitle(initialTitle);
+      return;
+    }
+
+    if (conversationId && typeof window !== "undefined") {
+      try {
+        const cachedRaw = localStorage.getItem(`vengpt_local_messages_${conversationId}`);
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw);
+          if (Array.isArray(parsed?.messages) && parsed.messages.length > 0) {
+            setMessages(parsed.messages);
+            if (parsed.title) setTitle(parsed.title);
+            return;
+          }
+        }
+      } catch {}
+    }
+
     setMessages(initialMessages);
     setTitle(initialTitle);
-    setError(null);
   }, [conversationId, initialMessages, initialTitle]);
+
+  // Mirror messages in localStorage for persistent survival across reloads
+  React.useEffect(() => {
+    const activeId = activeConversationIdRef.current;
+    if (!isTemporaryChat && activeId && messages.length > 0 && typeof window !== "undefined") {
+      try {
+        localStorage.setItem(
+          `vengpt_local_messages_${activeId}`,
+          JSON.stringify({ title, messages })
+        );
+      } catch {}
+    }
+  }, [messages, title, isTemporaryChat]);
 
   const handleStop = () => {
     if (abortControllerRef.current) {
@@ -96,6 +135,7 @@ export function ChatContainer({
     options?: {
       webSearch?: boolean;
       imageMode?: boolean;
+      reasonMode?: boolean;
       attachments?: ChatAttachment[];
       overrideHistory?: MessageItem[];
       replaceHistory?: boolean;
@@ -164,6 +204,7 @@ export function ChatContainer({
           model: selectedModel,
           temperature,
           webSearch: options?.webSearch,
+          reasonMode: options?.reasonMode,
           attachments: attachedFiles.map((a) => ({
             name: a.name,
             type: a.type,
@@ -234,12 +275,14 @@ export function ChatContainer({
           },
         ]);
       }
+      return accumulated;
     } catch (err: any) {
       if (err.name === "AbortError") {
         // Handled cleanly in handleStop
-        return;
+        return "";
       }
       setError(err?.message || "An unexpected error occurred.");
+      return "";
     } finally {
       setIsStreaming(false);
       setStreamingContent("");
@@ -341,76 +384,100 @@ export function ChatContainer({
         onToggleTemporaryChat={handleToggleTemporaryChat}
       />
 
-      {/* Temporary Chat Active Banner */}
-      {isTemporaryChat && messages.length > 0 && (
-        <div className="mx-auto mt-1 px-3 py-1 rounded-full border border-dashed border-border bg-muted/40 text-[11px] text-muted-foreground select-none">
-          Temporary Chat — not saved to history
-        </div>
-      )}
+      {/* Main chat + optional Canvas split pane */}
+      <div className="flex-1 flex overflow-hidden min-h-0">
+        <div className="flex-1 flex flex-col overflow-hidden min-w-0">
+          {/* Temporary Chat Active Banner */}
+          {isTemporaryChat && messages.length > 0 && (
+            <div className="mx-auto mt-1 px-3 py-1 rounded-full border border-dashed border-border bg-muted/40 text-[11px] text-muted-foreground select-none">
+              Temporary Chat — not saved to history
+            </div>
+          )}
 
-      {/* Error banner */}
-      {error && (
-        <div className="mx-4 mt-3 p-3 rounded-lg border border-destructive/40 bg-destructive/10 text-destructive text-xs flex items-center justify-between animate-in fade-in">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{error}</span>
-          </div>
-          <button
-            onClick={() => setError(null)}
-            className="p-1 hover:opacity-70 rounded cursor-pointer"
-            aria-label="Dismiss error"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
+          {/* Error banner */}
+          {error && (
+            <div className="mx-4 mt-3 p-3 rounded-lg border border-destructive/40 bg-destructive/10 text-destructive text-xs flex items-center justify-between animate-in fade-in">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+              <button
+                onClick={() => setError(null)}
+                className="p-1 hover:opacity-70 rounded cursor-pointer"
+                aria-label="Dismiss error"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
 
-      {/* Main chat viewport */}
-      <main className="flex-1 flex flex-col overflow-hidden relative">
-        {messages.length === 0 && !isStreaming ? (
-          <EmptyChat
-            onSelectPrompt={(prompt) => sendMessage(prompt)}
-            onOpenPromptLibrary={() => setIsPromptLibraryOpen(true)}
-            isTemporaryChat={isTemporaryChat}
-            composerSlot={
-              <MessageInput
-                input={input}
-                setInput={setInput}
-                onSubmit={(opts) => sendMessage(undefined, opts)}
-                isStreaming={isStreaming}
-                onStop={handleStop}
-                disabled={isStreaming}
-                onOpenAttachment={() => setIsPromptLibraryOpen(true)}
-                hideDisclaimer={true}
+          {/* Main chat viewport */}
+          <main className="flex-1 flex flex-col overflow-hidden relative">
+            {messages.length === 0 && !isStreaming ? (
+              <EmptyChat
+                onSelectPrompt={(prompt) => sendMessage(prompt)}
+                onOpenPromptLibrary={() => setIsPromptLibraryOpen(true)}
                 isTemporaryChat={isTemporaryChat}
+                composerSlot={
+                  <MessageInput
+                    input={input}
+                    setInput={setInput}
+                    onSubmit={(opts) => sendMessage(undefined, opts)}
+                    isStreaming={isStreaming}
+                    onStop={handleStop}
+                    disabled={isStreaming}
+                    onOpenAttachment={() => setIsPromptLibraryOpen(true)}
+                    onOpenVoiceMode={() => setIsVoiceModeOpen(true)}
+                    hideDisclaimer={true}
+                    isTemporaryChat={isTemporaryChat}
+                  />
+                }
               />
+            ) : (
+              <MessageList
+                messages={messages}
+                isStreaming={isStreaming}
+                streamingContent={streamingContent}
+                onRegenerateLast={handleRegenerateLast}
+                onEditMessage={handleEditMessage}
+                onFollowUp={(followUpPrompt) => sendMessage(followUpPrompt)}
+                onOpenCanvas={(doc) => setCanvasDoc(doc)}
+              />
+            )}
+          </main>
+
+          {/* Bottom Multiline Input box (active conversation view) */}
+          {(messages.length > 0 || isStreaming) && (
+            <MessageInput
+              input={input}
+              setInput={setInput}
+              onSubmit={(opts) => sendMessage(undefined, opts)}
+              isStreaming={isStreaming}
+              onStop={handleStop}
+              disabled={isStreaming}
+              onOpenAttachment={() => setIsPromptLibraryOpen(true)}
+              onOpenVoiceMode={() => setIsVoiceModeOpen(true)}
+              isTemporaryChat={isTemporaryChat}
+            />
+          )}
+        </div>
+
+        {/* ChatGPT Canvas Split-Pane Editor */}
+        {canvasDoc && (
+          <CanvasPanel
+            document={canvasDoc}
+            onChange={(nextContent) =>
+              setCanvasDoc((prev) => (prev ? { ...prev, content: nextContent } : null))
             }
-          />
-        ) : (
-          <MessageList
-            messages={messages}
+            onClose={() => setCanvasDoc(null)}
             isStreaming={isStreaming}
-            streamingContent={streamingContent}
-            onRegenerateLast={handleRegenerateLast}
-            onEditMessage={handleEditMessage}
-            onFollowUp={(followUpPrompt) => sendMessage(followUpPrompt)}
+            onTriggerAiAction={(instruction, content, language) => {
+              const langTag = language || "text";
+              sendMessage(`${instruction}:\n\n\`\`\`${langTag}\n${content}\n\`\`\``);
+            }}
           />
         )}
-      </main>
-
-      {/* Bottom Multiline Input box (active conversation view) */}
-      {(messages.length > 0 || isStreaming) && (
-        <MessageInput
-          input={input}
-          setInput={setInput}
-          onSubmit={(opts) => sendMessage(undefined, opts)}
-          isStreaming={isStreaming}
-          onStop={handleStop}
-          disabled={isStreaming}
-          onOpenAttachment={() => setIsPromptLibraryOpen(true)}
-          isTemporaryChat={isTemporaryChat}
-        />
-      )}
+      </div>
 
       {/* Prompt Library & Dataset Modal */}
       <PromptLibraryModal
@@ -418,6 +485,16 @@ export function ChatContainer({
         onOpenChange={setIsPromptLibraryOpen}
         onSelectPrompt={(selectedPrompt) => {
           setInput(selectedPrompt);
+        }}
+      />
+
+      {/* ChatGPT Voice Mode Overlay */}
+      <VoiceModeModal
+        open={isVoiceModeOpen}
+        onOpenChange={setIsVoiceModeOpen}
+        onVoiceTurn={async (transcript) => {
+          const reply = await sendMessage(transcript);
+          return reply || "";
         }}
       />
     </div>
